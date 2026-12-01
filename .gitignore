@@ -1,0 +1,11 @@
+# Node / Frontend
+node_modules/
+dist/
+.env
+.env.local
+
+# .NET / Backend
+bin/
+obj/
+.vs/
+appsettings.Development.json
