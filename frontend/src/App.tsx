@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { EXPERIENCE_BULLETS, PROFILE, PROJECTS, SKILL_GROUPS } from './data/portfolio'
+import ChatWidget from './components/ChatWidget'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 
@@ -339,6 +340,8 @@ export default function App() {
         <span>© {new Date().getFullYear()} Faris KP • React + TypeScript + .NET 10</span>
         <span>Built for speed, clarity &amp; security</span>
       </footer>
+
+      <ChatWidget />
     </div>
   )
 }
