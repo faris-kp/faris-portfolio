@@ -12,6 +12,11 @@ namespace Portfolio.Api.Controllers;
 [Route("api/[controller]")]
 public class ContactController : ControllerBase
 {
+    private const int MaxEmailsPerDay = 5;
+    private static readonly object DailyLock = new();
+    private static DateOnly _currentDayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
+    private static int _emailsSentToday;
+
     private readonly IConfiguration _config;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<ContactController> _logger;
@@ -26,6 +31,38 @@ public class ContactController : ControllerBase
         _logger = logger;
     }
 
+    private static bool TryReserveDailySlot()
+    {
+        lock (DailyLock)
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            if (today != _currentDayUtc)
+            {
+                _currentDayUtc = today;
+                _emailsSentToday = 0;
+            }
+
+            if (_emailsSentToday >= MaxEmailsPerDay)
+            {
+                return false;
+            }
+
+            _emailsSentToday++;
+            return true;
+        }
+    }
+
+    private static void ReleaseDailySlot()
+    {
+        lock (DailyLock)
+        {
+            if (_emailsSentToday > 0)
+            {
+                _emailsSentToday--;
+            }
+        }
+    }
+
     [HttpPost]
     [EnableRateLimiting("contact")]
     public async Task<IActionResult> SendMessage([FromBody] ContactRequest request)
@@ -33,6 +70,15 @@ public class ContactController : ControllerBase
         if (!string.IsNullOrWhiteSpace(request.HpCheck))
         {
             return Ok(new { success = true, message = "Message received!" });
+        }
+
+        if (!TryReserveDailySlot())
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new
+            {
+                success = false,
+                message = "Daily enquiry limit reached (5 per day). Please reach out via email or WhatsApp."
+            });
         }
 
         // Strip CR/LF to prevent header injection
@@ -45,7 +91,12 @@ public class ContactController : ControllerBase
         var brevoApiKey = _config["Email:BrevoApiKey"]?.Trim();
         if (!string.IsNullOrWhiteSpace(brevoApiKey))
         {
-            return await SendViaBrevoAsync(brevoApiKey, toEmail, safeName, safeEmail, safeMessage);
+            var result = await SendViaBrevoAsync(brevoApiKey, toEmail, safeName, safeEmail, safeMessage);
+            if (result is ObjectResult obj && obj.StatusCode >= 400)
+            {
+                ReleaseDailySlot();
+            }
+            return result;
         }
 
         // 2. Local fallback: Gmail SMTP via MailKit
@@ -56,6 +107,7 @@ public class ContactController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(cleanPassword))
         {
+            ReleaseDailySlot();
             _logger.LogInformation("Contact form (email not configured): {Name} <{Email}>", safeName, safeEmail);
             return Ok(new
             {
@@ -88,6 +140,7 @@ public class ContactController : ControllerBase
         }
         catch (Exception ex)
         {
+            ReleaseDailySlot();
             _logger.LogError(ex, "Failed to send contact email via SMTP");
             return StatusCode(StatusCodes.Status500InternalServerError, new
             {

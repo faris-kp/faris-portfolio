@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { EXPERIENCE_BULLETS, PROFILE, PROJECTS, SKILL_GROUPS } from './data/portfolio'
 import ChatWidget from './components/ChatWidget'
 
@@ -18,11 +18,18 @@ export default function App() {
   const [hpCheck, setHpCheck] = useState('')
   const [sending, setSending] = useState(false)
   const [status, setStatus] = useState<{ text: string; isError: boolean } | null>(null)
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem('faris-theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    if (!status || status.isError) return
+    const timer = window.setTimeout(() => setStatus(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [status])
 
   async function copyValue(label: string, val: string) {
     await navigator.clipboard.writeText(val)
@@ -32,6 +39,8 @@ export default function App() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSending(true)
     setStatus(null)
     try {
@@ -40,7 +49,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, message, hpCheck }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.message || 'Request failed')
       setStatus({ text: data.message, isError: false })
       setName('')
@@ -52,6 +61,7 @@ export default function App() {
         isError: true,
       })
     } finally {
+      submittingRef.current = false
       setSending(false)
     }
   }
